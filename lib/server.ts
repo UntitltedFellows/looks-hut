@@ -18,8 +18,9 @@ export async function readCatalog(includeHidden = false): Promise<Product[]> {
     .all<{ data: string }>();
   const products = new Map(catalog.map((p) => [p.id, p]));
   for (const row of results) {
-    const p = JSON.parse(row.data) as Product;
-    products.set(p.id, p);
+    const p = JSON.parse(row.data) as Product & { deleted?: boolean };
+    if (p.deleted) products.delete(p.id);
+    else products.set(p.id, p);
   }
   return Array.from(products.values()).filter(
     (p) => includeHidden || !p.status || p.status === "published",

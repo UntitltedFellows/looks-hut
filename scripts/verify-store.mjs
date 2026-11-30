@@ -4,6 +4,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import ts from "typescript";
 import { z } from "zod";
+const deletedPhotos = [];
 const overrides = new Map(),
   settings = new Map(),
   orders = new Map();
@@ -41,6 +42,8 @@ const DB = {
             created_at: args[2],
             status: args[3],
           });
+        else if (sql.startsWith("DELETE FROM product_overrides")) overrides.delete(args[0]);
+        else if (sql.startsWith("DELETE FROM orders")) orders.delete(args[0]);
         else if (sql.startsWith("UPDATE orders")) {
           const o = orders.get(args[1]);
           if (o) o.status = args[0];
@@ -89,7 +92,7 @@ async function get(file) {
   cache.set(file, m);
   await m.link(async (spec, parent) => {
     if (spec === "cloudflare:workers")
-      return synthetic(spec, { env: { DB, BUCKET: { put: async () => {} } } });
+      return synthetic(spec, { env: { DB, BUCKET: { put: async () => {}, delete: async key => deletedPhotos.push(key) } } });
     if (spec === "zod") return synthetic(spec, { z });
     let dest = spec.startsWith("@/")
       ? path.resolve(spec.slice(2))
@@ -270,3 +273,24 @@ assert.equal(
 console.log(
   "Passed store checks: owner authorization, private drafts, publication, archives, order validation, idempotency, gallery validation, origin checks and saved settings.",
 );
+
+for (const route of [catalogRoute, orderRoute]) {
+  assert.equal((await route.namespace.DELETE(req("/api/test", "DELETE", { id: payload.key }))).status, 403);
+  assert.equal((await route.namespace.DELETE(req("/api/test", "DELETE", { id: payload.key }, { ...admin, origin: "https://evil.test" }))).status, 403);
+}
+const sharedPhoto = "/api/media/" + crypto.randomUUID();
+const exclusivePhoto = "/api/media/" + crypto.randomUUID();
+const withPhotos = { ...draft, variants: [{ ...draft.variants[0], image: sharedPhoto, gallery: [exclusivePhoto] }] };
+await catalogRoute.namespace.PUT(req("/api/catalog", "PUT", withPhotos, admin));
+await catalogRoute.namespace.PUT(req("/api/catalog", "PUT", { ...withPhotos, id: "shared-photo", variants: [{ ...withPhotos.variants[0], gallery: [] }] }, admin));
+assert.equal((await catalogRoute.namespace.DELETE(req("/api/catalog", "DELETE", { id: draft.id }, admin))).status, 200);
+assert.equal(overrides.has(draft.id), false, "custom product row removed");
+assert.deepEqual(deletedPhotos, [exclusivePhoto.split("/").pop()], "shared uploaded photo preserved; unused photo removed");
+assert.equal(orders.size, 1, "product deletion retains past orders");
+assert.equal((await catalogRoute.namespace.DELETE(req("/api/catalog", "DELETE", { id: original.id }, admin))).status, 200);
+assert.ok(!(await server.namespace.readCatalog(true)).some(p => p.id === original.id), "bundled product remains deleted for both owner and shop");
+assert.ok(JSON.parse(overrides.get(original.id)).deleted, "only small deletion marker retained");
+assert.equal((await orderRoute.namespace.DELETE(req("/api/orders", "DELETE", { id: "invalid" }, admin))).status, 400);
+assert.equal((await orderRoute.namespace.DELETE(req("/api/orders", "DELETE", { id: payload.key }, admin))).status, 200);
+assert.equal(orders.size, 0, "order and customer details removed");
+console.log("Passed deletion checks: owner-only, origin checks, persistent seed removal, real row deletion, safe media cleanup and retained order history.");

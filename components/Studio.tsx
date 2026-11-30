@@ -15,6 +15,9 @@ import {
   X,
   ArrowLeft,
   RefreshCw,
+  Trash2,
+  Phone,
+  Mail,
 } from "lucide-react";
 import { money, type Product, type Variant } from "@/lib/catalog";
 type Order = {
@@ -293,6 +296,33 @@ export default function Studio() {
       setBusy(false);
     }
   }
+  async function deleteProduct() {
+    if (!edit || busy) return;
+    if (!products.some(p => p.id === edit.id)) {
+      if (window.confirm(`Discard the new product “${edit.name}”?`)) { setEdit(null); setSaved(""); }
+      return;
+    }
+    if (!window.confirm(`Permanently delete “${edit.name}”? It will disappear from the shop. Uploaded photos used only by this product will also be removed. Previous orders will stay. This cannot be undone.`)) return;
+    setBusy(true);
+    try {
+      const response = await request("/api/catalog", "DELETE", { id: edit.id });
+      const result = await response.json() as { cleanupPending: number };
+      setProducts(xs => xs.filter(p => p.id !== edit.id));
+      setEdit(null); setSaved("");
+      setMessage(result.cleanupPending ? "Product deleted. Some uploaded photos could not be cleaned up." : "Product deleted. Unused uploaded photos removed.");
+    } catch (e) { setMessage(e instanceof Error ? e.message : "Could not delete product."); }
+    finally { setBusy(false); }
+  }
+  async function deleteOrder(o: Order) {
+    if (!window.confirm(`Permanently delete order #${o.id.slice(0, 8).toUpperCase()} for ${o.data.name}? Customer details and the order record will be removed. This does not cancel a payment or refund a customer. This cannot be undone.`)) return;
+    setBusy(true);
+    try {
+      await request("/api/orders", "DELETE", { id: o.id });
+      setOrders(xs => xs.filter(x => x.id !== o.id));
+      setMessage("Order permanently deleted.");
+    } catch (e) { setMessage(e instanceof Error ? e.message : "Could not delete order."); }
+    finally { setBusy(false); }
+  }
   const active = products.filter((p) => statusOf(p) === "published"),
     pending = orders.filter((o) =>
       ["requested", "contacted"].includes(o.status),
@@ -319,7 +349,7 @@ export default function Studio() {
       <header className="studio-header">
         <div>
           <a href="/" className="eyebrow">
-            LOOKS HUT / STORE MANAGEMENT
+            <ArrowLeft size={16} /> LOOKS HUT / STORE MANAGEMENT
           </a>
           <h1>Manage your store.</h1>
           <p>Add products, update prices and check orders.</p>
@@ -907,6 +937,7 @@ export default function Studio() {
                       </button>
                     </div>
                     <div className="admin-editor-actions">
+                      <button type="button" className="danger-button" disabled={busy} onClick={() => void deleteProduct()}><Trash2 size={17} /> Delete product</button>
                       <button
                         type="button"
                         className="try-button"
@@ -1148,17 +1179,18 @@ export default function Studio() {
                         className="try-button"
                         href={`tel:${o.data.phone.replace(/[^+\d]/g, "")}`}
                       >
-                        Call customer <ArrowUpRight size={15} />
+                        <Phone size={17} /> Call customer
                       </a>
                       {o.data.email && (
                         <a
                           className="try-button"
                           href={`mailto:${o.data.email}`}
                         >
-                          Email customer <ArrowUpRight size={15} />
+                          <Mail size={17} /> Email customer
                         </a>
                       )}
                     </div>
+                    <button type="button" className="danger-button" disabled={busy} onClick={() => void deleteOrder(o)}><Trash2 size={17} /> Delete order</button>
                     <details>
                       <summary>Full order reference</summary>
                       <p>{o.id}</p>
@@ -1241,9 +1273,7 @@ export default function Studio() {
               <section className="admin-note">
                 <h3>Owner access</h3>
                 <p>
-                  Management is protected by verified account email. Her account
-                  can be added when she provides the email she will sign in
-                  with.
+                  Only approved owner accounts can manage products, orders and store settings. Sign in using your approved email.
                 </p>
                 <h3>Payments</h3>
                 <p>

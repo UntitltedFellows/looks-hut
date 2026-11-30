@@ -1,5 +1,6 @@
 import { readCatalog, readSettings, isAdmin, bindings } from "@/lib/server";
 import { z } from "zod";
+import { catalog } from "@/lib/catalog";
 export async function GET(request: Request) {
   try {
     return Response.json({
@@ -130,5 +131,34 @@ export async function POST(request: Request) {
       { error: "Enter a valid international WhatsApp number." },
       { status: 400 },
     );
+  }
+}
+
+// Keep a tiny marker for bundled products so deleting an override cannot revive them.
+export async function DELETE(request: Request) {
+  if (!(await isAdmin(request))) return Response.json({ error: "Store owner access required." }, { status: 403 });
+  if (request.headers.get("origin") && request.headers.get("origin") !== new URL(request.url).origin)
+    return new Response("Forbidden", { status: 403 });
+  try {
+    const { id } = z.object({ id: z.string().regex(/^[a-z0-9-]{1,80}$/) }).parse(await request.json());
+    const products = await readCatalog(true);
+    const target = products.find(p => p.id === id);
+    if (!target) return Response.json({ error: "Product already removed. Refresh your list." }, { status: 404 });
+    if (catalog.some(p => p.id === id)) {
+      await bindings().DB.prepare("INSERT INTO product_overrides(id,data) VALUES(?,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data")
+        .bind(id, JSON.stringify({ id, deleted: true })).run();
+    } else {
+      await bindings().DB.prepare("DELETE FROM product_overrides WHERE id=?").bind(id).run();
+    }
+    const photos = (p: typeof target) => p.variants.flatMap(v => [v.image, ...(v.gallery || [])]);
+    const retained = new Set(products.filter(p => p.id !== id).flatMap(photos));
+    const unused = [...new Set(photos(target))].filter(url => /^\/api\/media\/[a-f0-9-]{36}$/.test(url) && !retained.has(url));
+    let removedPhotos = 0;
+    for (const url of unused) {
+      try { await bindings().BUCKET.delete(url.split("/").pop()!); removedPhotos++; } catch { /* Product deletion still succeeds when media cleanup needs a retry. */ }
+    }
+    return Response.json({ ok: true, removedPhotos, cleanupPending: unused.length - removedPhotos });
+  } catch {
+    return Response.json({ error: "Could not delete this product. Refresh and try again." }, { status: 400 });
   }
 }

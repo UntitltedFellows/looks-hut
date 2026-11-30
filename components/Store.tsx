@@ -16,6 +16,7 @@ import {
   MoveUpRight,
   Camera,
   ChevronDown,
+  Home, Glasses, Gem, Watch, Truck, Sparkles, ShieldCheck, MessageCircle, Settings, Music2, ArrowUp,
 } from "lucide-react";
 import { catalog, money, type Product, type Variant } from "@/lib/catalog";
 import Product3D from "./Product3D";
@@ -295,11 +296,11 @@ export default function Store({
           <img src="/brand/wordmark.svg" alt="LOOKS HUT" />
         </a>
         <nav className="desktop-nav" aria-label="Shop navigation">
-          <a href="/">Home</a>
-          <button onClick={() => shop()}>Shop</button>
-          <button onClick={() => shop("Sunglasses")}>Glasses</button>
-          <button onClick={() => shop("Jewelry")}>Jewelry</button>
-          <button onClick={() => shop("Watches")}>Watches</button>
+          <a href="/" title="Home" aria-label="Home"><Home size={19} /><span>Home</span></a>
+          <button title="Shop" aria-label="Shop" onClick={() => shop()}><ShoppingBag size={19} /><span>Shop</span></button>
+          <button title="Glasses" aria-label="Glasses" onClick={() => shop("Sunglasses")}><Glasses size={19} /><span>Glasses</span></button>
+          <button title="Jewelry" aria-label="Jewelry" onClick={() => shop("Jewelry")}><Gem size={19} /><span>Jewelry</span></button>
+          <button title="Watches" aria-label="Watches" onClick={() => shop("Watches")}><Watch size={19} /><span>Watches</span></button>
         </nav>
         <div className="nav-actions">
           <button
@@ -340,7 +341,9 @@ export default function Store({
           </button>
           <button
             className="mobile-menu icon-button"
-            aria-label="Open menu"
+            aria-label={menu ? "Close menu" : "Open menu"}
+            aria-expanded={menu}
+            aria-controls="mobile-navigation"
             onClick={() => setMenu(!menu)}
           >
             {menu ? <X /> : <Menu />}
@@ -348,10 +351,10 @@ export default function Store({
         </div>
       </header>
       {menu && (
-        <nav className="mobile-panel">
+        <nav id="mobile-navigation" className="mobile-panel" aria-label="Mobile shop navigation">
           {categories.slice(0, -1).map((c) => (
             <button key={c} onClick={() => shop(c)}>
-              {c}
+              {c === "Watches" ? <Watch size={20} /> : c === "Jewelry" ? <Gem size={20} /> : c === "All products" ? <ShoppingBag size={20} /> : <Glasses size={20} />}<span>{c}</span>
               <ArrowUpRight />
             </button>
           ))}
@@ -367,7 +370,7 @@ export default function Store({
               }
             }}
           >
-            Open the mirror
+            <ScanFace size={20} /> Try on glasses
             <ScanFace />
           </button>
         </nav>
@@ -798,16 +801,16 @@ export default function Store({
             <small>The Finishing Touch.</small>
           </p>
           <div>
-            <a href="/shop">Shop all products</a>
+            <a href="/shop"><ShoppingBag size={20} /> Shop all products</a>
             <button onClick={() => setInfo("delivery")}>
-              Delivery & returns
+              <Truck size={20} /> Delivery & returns
             </button>
-            <button onClick={() => setInfo("care")}>Care guide</button>
-            <button onClick={() => setInfo("privacy")}>Privacy & camera</button>
-            <button onClick={() => setInfo("contact")}>Contact us</button>
+            <button onClick={() => setInfo("care")}><Sparkles size={20} /> Care guide</button>
+            <button onClick={() => setInfo("privacy")}><ShieldCheck size={20} /> Privacy & camera</button>
+            <button onClick={() => setInfo("contact")}><MessageCircle size={20} /> Contact us</button>
             {admin && (
               <a href="/looks-hut-admin">
-                Manage store <ArrowUpRight size={14} />
+                <Settings size={20} /> Manage store
               </a>
             )}
           </div>
@@ -817,21 +820,21 @@ export default function Store({
               target="_blank"
               rel="noreferrer"
             >
-              Instagram ↗
+              <Camera size={20} /> Instagram <ArrowUpRight size={14} />
             </a>
             <a
               href="https://www.tiktok.com/@looks_hut"
               target="_blank"
               rel="noreferrer"
             >
-              TikTok ↗
+              <Music2 size={20} /> TikTok <ArrowUpRight size={14} />
             </a>
           </div>
         </div>
         <div className="footer-bottom">
           <span>© {new Date().getFullYear()} LOOKS HUT</span>
           <span>MADE FOR YOUR KIND OF STYLE.</span>
-          <a href="#">BACK TO TOP ↑</a>
+          <a href="#"><ArrowUp size={18} /> Back to top</a>
         </div>
       </footer>
       {selected && variant && !mirror && (

@@ -110,3 +110,16 @@ export async function PATCH(request: Request) {
     return new Response("Invalid request", { status: 400 });
   }
 }
+
+export async function DELETE(request: Request) {
+  if (!(await isAdmin(request))) return Response.json({ error: "Store owner access required." }, { status: 403 });
+  if (request.headers.get("origin") && request.headers.get("origin") !== new URL(request.url).origin)
+    return new Response("Forbidden", { status: 403 });
+  try {
+    const { id } = z.object({ id: z.string().uuid() }).parse(await request.json());
+    await bindings().DB.prepare("DELETE FROM orders WHERE id=?").bind(id).run();
+    return Response.json({ ok: true });
+  } catch {
+    return Response.json({ error: "Could not delete this order. Try again." }, { status: 400 });
+  }
+}
