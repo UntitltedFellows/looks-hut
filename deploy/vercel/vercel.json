@@ -28,6 +28,10 @@
   ],
   "rewrites": [
     {
+      "source": "/",
+      "destination": "https://looks-hut-studio.opaldeck64.chatgpt.site/"
+    },
+    {
       "source": "/:path*",
       "destination": "https://looks-hut-studio.opaldeck64.chatgpt.site/:path*"
     }
