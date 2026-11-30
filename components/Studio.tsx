@@ -16,9 +16,11 @@ import {
   ArrowLeft,
   RefreshCw,
   Trash2,
+  HardDrive,
   Phone,
   Mail,
 } from "lucide-react";
+import StoragePanel from "./StoragePanel";
 import { money, type Product, type Variant } from "@/lib/catalog";
 type Order = {
   id: string;
@@ -101,6 +103,7 @@ export default function Studio() {
     [busy, setBusy] = useState(false),
     [loading, setLoading] = useState(true),
     [loadError, setLoadError] = useState("");
+  const [storageRevision, setStorageRevision] = useState(0);
   const dirty = Boolean(edit && JSON.stringify(edit) !== saved);
   async function load() {
     setLoading(true);
@@ -217,6 +220,7 @@ export default function Studio() {
           "Add a real product photo for every finish before publishing.",
         );
       await request("/api/catalog", "PUT", p);
+      setStorageRevision(x => x + 1);
       setProducts((xs) => {
         const copy = [...xs];
         const i = copy.findIndex((x) => x.id === p.id);
@@ -275,6 +279,7 @@ export default function Studio() {
             }
           : p,
       );
+      setStorageRevision(x => x + 1);
       setMessage("Photos ready. Save the product to publish your changes.");
     } catch (e) {
       setMessage(e instanceof Error ? e.message : "Upload failed. Try again.");
@@ -309,6 +314,7 @@ export default function Studio() {
       const result = await response.json() as { cleanupPending: number };
       setProducts(xs => xs.filter(p => p.id !== edit.id));
       setEdit(null); setSaved("");
+      setStorageRevision(x => x + 1);
       setMessage(result.cleanupPending ? "Product deleted. Some uploaded photos could not be cleaned up." : "Product deleted. Unused uploaded photos removed.");
     } catch (e) { setMessage(e instanceof Error ? e.message : "Could not delete product."); }
     finally { setBusy(false); }
@@ -319,6 +325,7 @@ export default function Studio() {
     try {
       await request("/api/orders", "DELETE", { id: o.id });
       setOrders(xs => xs.filter(x => x.id !== o.id));
+      setStorageRevision(x => x + 1);
       setMessage("Order permanently deleted.");
     } catch (e) { setMessage(e instanceof Error ? e.message : "Could not delete order."); }
     finally { setBusy(false); }
@@ -364,6 +371,7 @@ export default function Studio() {
           ["Products", Package],
           ["Inventory", SlidersHorizontal],
           ["Order requests", ShoppingBag],
+          ["Storage", HardDrive],
           ["Settings", SlidersHorizontal],
         ].map(([name, Icon]) => (
           <button
@@ -393,8 +401,10 @@ export default function Studio() {
         </div>
       ) : (
         <>
+          {tab === "Storage" && <StoragePanel revision={storageRevision} cleanupLocked={dirty} />}
           {tab === "Overview" && (
             <>
+              <StoragePanel compact revision={storageRevision} onOpen={() => navigate("Storage")} />
               <section className="admin-stats">
                 {[
                   ["Live products", active.length],
@@ -703,6 +713,7 @@ export default function Studio() {
                     </fieldset>
                     <fieldset className="admin-fieldset">
                       <legend>Finishes, photos & stock</legend>
+                      <p className="admin-note">Photo uploads: JPG, PNG or WebP under 8 MB each. Aim for 200–500 KB to save space. Check the Storage tab for usage and cleanup.</p>
                       <p>
                         Every finish has its own photo and quantity. Blank stock
                         means you will confirm availability; zero marks it sold

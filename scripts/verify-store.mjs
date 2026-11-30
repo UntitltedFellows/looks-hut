@@ -5,6 +5,8 @@ import path from "node:path";
 import ts from "typescript";
 import { z } from "zod";
 const deletedPhotos = [];
+const storedFiles = new Map();
+let storageListCalls = 0;
 const overrides = new Map(),
   settings = new Map(),
   orders = new Map();
@@ -17,6 +19,11 @@ const DB = {
         return this;
       },
       async all() {
+        if (sql.includes("UNION ALL")) return {results: [
+          {kind: "orders", count: orders.size, bytes: [...orders.values()].reduce((n,o) => n + Buffer.byteLength(o.data),0)},
+          {kind: "products", count: overrides.size, bytes: [...overrides.values()].reduce((n,d) => n + Buffer.byteLength(d),0)},
+          {kind: "settings", count: settings.size, bytes: [...settings.values()].reduce((n,d) => n + Buffer.byteLength(d),0)},
+        ]};
         if (sql.includes("product_overrides"))
           return { results: [...overrides.values()].map((data) => ({ data })) };
         if (sql.includes("FROM settings"))
@@ -92,7 +99,12 @@ async function get(file) {
   cache.set(file, m);
   await m.link(async (spec, parent) => {
     if (spec === "cloudflare:workers")
-      return synthetic(spec, { env: { DB, BUCKET: { put: async () => {}, delete: async key => deletedPhotos.push(key) } } });
+      return synthetic(spec, { env: { DB, BUCKET: {
+        put: async () => {},
+        delete: async key => { deletedPhotos.push(key); storedFiles.delete(key); },
+        head: async key => storedFiles.get(key) || null,
+        list: async ({cursor}) => { storageListCalls++; const offset = Number(cursor || 0); const files = [...storedFiles.values()]; return { objects: files.slice(offset,offset+1), truncated: offset+1 < files.length, cursor: String(offset+1) }; },
+      } } });
     if (spec === "zod") return synthetic(spec, { z });
     let dest = spec.startsWith("@/")
       ? path.resolve(spec.slice(2))
@@ -294,3 +306,44 @@ assert.equal((await orderRoute.namespace.DELETE(req("/api/orders", "DELETE", { i
 assert.equal((await orderRoute.namespace.DELETE(req("/api/orders", "DELETE", { id: payload.key }, admin))).status, 200);
 assert.equal(orders.size, 0, "order and customer details removed");
 console.log("Passed deletion checks: owner-only, origin checks, persistent seed removal, real row deletion, safe media cleanup and retained order history.");
+
+const storageRoute = await get(path.resolve("app/api/storage/route.ts"));
+await storageRoute.evaluate();
+for (const method of ["GET", "PUT", "DELETE"]) {
+  assert.equal((await storageRoute.namespace[method](req("/api/storage", method, method === "GET" ? undefined : {}))).status, 403, "storage tools are owner-only");
+}
+for (const method of ["PUT", "DELETE"]) {
+  assert.equal((await storageRoute.namespace[method](req("/api/storage", method, {}, {...admin, origin: "https://other.test"}))).status,403);
+}
+const old = new Date(Date.now() - 48*60*60*1000);
+const oldUnused = crypto.randomUUID();
+const recentUnused = crypto.randomUUID();
+const usedKey = sharedPhoto.split("/").pop();
+storedFiles.set(oldUnused,{key:oldUnused,size:800000,uploaded:old});
+storedFiles.set(recentUnused,{key:recentUnused,size:20000,uploaded:new Date()});
+storedFiles.set(usedKey,{key:usedKey,size:100000,uploaded:old});
+let storageResponse = await storageRoute.namespace.GET(req("/api/storage","GET",undefined,admin));
+assert.equal(storageResponse.headers.get("Cache-Control"),"private, no-store");
+let storage = await storageResponse.json();
+assert.equal(storage.uploads.bytes,920000,"sum every object across pages");
+assert.equal(storage.uploads.count,3);
+assert.equal(storage.complete,true);
+assert.ok(storageListCalls >= 3,"follow cursor even when page has fewer than 1000 objects");
+assert.equal(storage.uploads.unusedCount,1,"exclude referenced and recent files");
+assert.equal(storage.uploads.unusedBytes,800000);
+assert.equal(storage.budget.remainingBytes,null,"do not invent hosting allowance");
+assert.equal(storage.budget.status,"unconfigured");
+assert.equal((await storageRoute.namespace.PUT(req("/api/storage","PUT",{photoBudgetMB:1},admin))).status,200);
+storage = await (await storageRoute.namespace.GET(req("/api/storage","GET",undefined,admin))).json();
+assert.equal(storage.budget.status,"warning");
+assert.equal(storage.budget.remainingBytes,1048576-920000);
+assert.equal((await storageRoute.namespace.PUT(req("/api/storage","PUT",{photoBudgetMB:-1},admin))).status,400);
+let cleaned = await (await storageRoute.namespace.DELETE(req("/api/storage","DELETE",{keys:[oldUnused,recentUnused,usedKey]},admin))).json();
+assert.equal(cleaned.removed,1);
+assert.equal(cleaned.freedBytes,800000);
+assert.equal(cleaned.skipped,2);
+assert.ok(storedFiles.has(recentUnused),"protect open-editor recent uploads");
+assert.ok(storedFiles.has(usedKey),"protect photos referenced by archived or draft products");
+assert.equal((await storageRoute.namespace.DELETE(req("/api/storage","DELETE",{keys:["../../secret"]},admin))).status,400);
+assert.equal((await storageRoute.namespace.PUT(req("/api/storage","PUT",{photoBudgetMB:null},admin))).status,200);
+console.log("Passed storage checks: private measurements, paginated totals, truthful unknown limits, saved budgets, input checks and cleanup protection for recent/referenced photos.");
