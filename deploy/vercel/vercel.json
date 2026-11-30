@@ -1,0 +1,46 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": null,
+  "installCommand": "",
+  "buildCommand": "",
+  "outputDirectory": "public",
+  "redirects": [
+    {
+      "source": "/looks-hut-admin",
+      "destination": "https://looks-hut-studio.opaldeck64.chatgpt.site/studio",
+      "permanent": false
+    },
+    {
+      "source": "/looks-hut-admin/:path*",
+      "destination": "https://looks-hut-studio.opaldeck64.chatgpt.site/studio",
+      "permanent": false
+    },
+    {
+      "source": "/studio",
+      "destination": "/looks-hut-admin",
+      "permanent": false
+    },
+    {
+      "source": "/signin-with-chatgpt",
+      "destination": "https://looks-hut-studio.opaldeck64.chatgpt.site/signin-with-chatgpt",
+      "permanent": false
+    }
+  ],
+  "rewrites": [
+    {
+      "source": "/:path*",
+      "destination": "https://looks-hut-studio.opaldeck64.chatgpt.site/:path*"
+    }
+  ],
+  "headers": [
+    {
+      "source": "/:path*",
+      "headers": [
+        {
+          "key": "x-vercel-enable-rewrite-caching",
+          "value": "0"
+        }
+      ]
+    }
+  ]
+}
